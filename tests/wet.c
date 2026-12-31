@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 #include <assert.h>
+#include <stdlib.h>
 static void (*pending)(uint32_t);
 static unsigned argument, online = 1, completed;
 static void worker_sync(void) { __asm__ volatile("" ::: "memory"); }
@@ -48,6 +49,7 @@ static void generic_job(uint32_t value) { assert(value == 42); }
 #include "m7.h"
 #include "midi_commands.h"
 #include "m8_display.h"
+#include "stomps.h"
 #ifdef TEST_LIVE_FOOT
 #include "live_foot.h"
 #endif
@@ -836,7 +838,8 @@ int main(int argc, char **argv)
     require_drained = 1;
 #if COMPUTE_M7
     int rc=test_presets(k);
-    if (!rc) test_display();
+    if (!rc && getenv("STOMPS")) test_stomps();
+    else if (!rc) test_display();
     return rc;
 #endif
     FxSetup empty = {0};

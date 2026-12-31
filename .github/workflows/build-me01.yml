@@ -1,0 +1,100 @@
+name: Build ME-01 Stomps Firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - me01-stomps
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache JieLi toolchain
+        id: jieli-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.jieli
+          key: jieli-toolchain-${{ hashFiles('tools/setup-toolchain.sh') }}
+
+      - name: Install JieLi toolchain
+        if: steps.jieli-cache.outputs.cache-hit != 'true'
+        run: sh tools/setup-toolchain.sh
+
+      - name: Run core host tests
+        run: make test
+
+      - name: Run stomp gesture host tests
+        run: |
+          make wet-host M6_MODEL="-std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-function -DCOMPUTE_M3=1 -DCOMPUTE_M4=1 -DCOMPUTE_M5=1 -DCOMPUTE_M6=1 -DCOMPUTE_M7=1 -Isdk/llfx -Itests/usb-model -Ifirmware/audio -Ifirmware/usb -Ibuild/host"
+          STOMPS=1 build/host/wet build/modules/KENTAUR.llfx build/modules/MISTRESS.llfx build/host/fixtures/delay-wet.llfx
+
+      - name: Build and stage COMPUTE firmware pair
+        run: python3 tools/stage_firmware.py
+
+      - name: Verify staged firmware via web/catalog.js
+        run: |
+          node --input-type=module - <<'EOF'
+          import assert from "node:assert/strict";
+          import { readFile } from "node:fs/promises";
+          import { pathToFileURL } from "node:url";
+          import { loadBuild, defaultVersion } from "./web/catalog.js";
+
+          const root = pathToFileURL(process.cwd() + "/web/");
+          globalThis.fetch = async path => new Response(await readFile(new URL(path, root)));
+
+          console.log("Default version:", defaultVersion);
+          for (const modern of [false, true]) {
+            const b = await loadBuild(defaultVersion, modern);
+            console.log(`Verified ${b.profile}: ${b.product} ${b.version} (${b.layout}, ABI ${b.llfxAbi}, build ${b.build}, sha256 ${b.sha256.slice(0, 12)})`);
+            assert.equal(b.layout, "LIB6");
+            assert.equal(b.llfxAbi, "1.6");
+            assert.equal(b.product, modern ? "BlackBox_977" : "BlackBox_976");
+          }
+          EOF
+
+      - name: Assemble standalone Windows installer package
+        run: |
+          VERSION=$(sed -n 's/^#define COMPUTE_VERSION "\([^"]*\)"/\1/p' firmware/core/version.h)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          OUT="dist/compute-installer-me01-${VERSION}"
+          mkdir -p "$OUT/firmware"
+          # Copy all web assets except the full historical firmware archive.
+          for item in web/* web/.nojekyll; do
+            base=$(basename "$item")
+            [ "$base" = "firmware" ] && continue
+            cp -a "$item" "$OUT/"
+          done
+          # Include the new stomps release plus upstream 0.9.7, 0.9.6, and rollback 0.9.4.
+          for ver in "$VERSION" 0.9.7 0.9.6 0.9.4; do
+            [ -d "web/firmware/$ver" ] && cp -a "web/firmware/$ver" "$OUT/firmware/"
+          done
+          printf '@echo off\r\ncd /d "%%~dp0"\r\necho Open Chrome or Edge at  http://localhost:8001\r\necho Leave this window open while you use the installer. Close it when finished.\r\npy -m http.server 8001 --bind 127.0.0.1\r\n' > "$OUT/START-INSTALLER.bat"
+          mkdir -p "dist/fwsc-${VERSION}"
+          cp -a "web/firmware/${VERSION}/"* "dist/fwsc-${VERSION}/"
+
+      - name: Upload ready-to-run ME-01 installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: compute-installer-me01-${{ env.VERSION }}
+          path: dist/compute-installer-me01-${{ env.VERSION }}
+
+      - name: Upload firmware FWSC package only
+        uses: actions/upload-artifact@v4
+        with:
+          name: compute-fwsc-${{ env.VERSION }}
+          path: dist/fwsc-${{ env.VERSION }}

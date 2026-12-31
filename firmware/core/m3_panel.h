@@ -220,6 +220,11 @@ static int name_is_open(void);
 static void name_done(void);
 static void llp_panel_foot(int step);
 static int llp_active_for_feet(void);
+static void llp_panel_scene(unsigned scene);
+// Performance screen stomps: tap = scene A/B, hold = C/D, tap the same
+// switch twice = previous/next preset. LEFT is FOOT_DOWN, RIGHT is FOOT_UP.
+enum { STOMP_HOLD_TICKS=500000u*FM1_TICKS_PER_US, STOMP_DOUBLE_TICKS=400000u*FM1_TICKS_PER_US };
+static struct { uint8_t foot, fired, last; uint32_t at, last_at; } stomp;
 static const char *panel_fx_notice;
 static uint32_t panel_notice_at;
 static void panel_notice(const char *text)
@@ -874,6 +879,7 @@ static __attribute__((noinline,minsize)) int panel_buttons(unsigned keys, uint32
     if (page==SEQUENCE_VIEW && !((keys|up)&KEY_HOME) && !rom_chord) {
         pending_tap=second_tap=held=mod_replace_preview=0;
         foot.single=foot_chord=foot.long_press=rom_chord=0;
+        stomp.foot=stomp.last=0;
         if (down & ~KEY_PUSH) {
             // Return to the preceding menu item, never to a GRAPH launcher.
             if (seq_current()) panel_effect_turn(-1-(int)seq.cursor,0);
@@ -900,6 +906,7 @@ static __attribute__((noinline,minsize)) int panel_buttons(unsigned keys, uint32
         if (keys & KEY_MOD) mod_used=1;
         // A chord takes ownership until both contacts are released.
         foot.single=foot.long_press=foot.tap_entry=0;
+        stomp.foot=stomp.last=0;
         if (tap_mode) tempo_mode_toggle();
     }
 #endif
@@ -980,7 +987,38 @@ static __attribute__((noinline,minsize)) int panel_buttons(unsigned keys, uint32
             foot.single=foot.long_press=0;
         }
     }
-    if (!foot_chord && (down & FEET)) {
+    // Any page change or other button ends a stomp gesture.
+    unsigned performing=page==PLAY || page==LIVE_BANK;
+    if (!performing || (down & ~(unsigned)FEET)) stomp.foot=stomp.last=0;
+    // An overlay can swallow the release. Never leave a gesture pending.
+    if (!((keys|released) & stomp.foot)) stomp.foot=0;
+    if (stomp.last && ticks-stomp.last_at>STOMP_DOUBLE_TICKS) stomp.last=0;
+    if (stomp.foot) {
+        unsigned right=stomp.foot==FOOT_UP;
+        if (!stomp.fired && ticks-stomp.at>=STOMP_HOLD_TICKS) {
+            stomp.fired=1;
+            stomp.last=0;
+            llp_panel_scene(2+right);
+        }
+        if (released & stomp.foot) {
+            if (!stomp.fired) {
+                if (stomp.last==stomp.foot) {
+                    stomp.last=0;
+                    preset_step(right ? 1 : -1);
+                } else {
+                    stomp.last=stomp.foot;
+                    stomp.last_at=ticks;
+                    llp_panel_scene(right);
+                }
+            }
+            stomp.foot=0;
+        }
+    }
+    if (!foot_chord && (down & FEET) && performing && llp_active_for_feet()) {
+        stomp.foot=down & FEET;
+        stomp.fired=0;
+        stomp.at=ticks;
+    } else if (!foot_chord && (down & FEET)) {
         foot.single=down & FEET;
         foot.at=foot.single==FOOT_UP && live_nav ? foot.right_at : ticks;
         if (keys==FOOT_UP) foot.hold_mode=1+live_mode;

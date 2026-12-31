@@ -583,6 +583,14 @@ static void preset_step(int step)
 
 static int llp_active_for_feet(void) { return llp_has_working(); }
 
+static void llp_panel_scene(unsigned scene)
+{
+    if (page!=LIVE_BANK) llp_editing=0;
+    unsigned rc=llp_scene(scene);
+    if (rc) llp_panel_result(rc);
+    else {llp_message=0; panel_dirty=1;}
+}
+
 static void llp_panel_foot(int step)
 {
     if (page!=LIVE_BANK) llp_editing=0;
