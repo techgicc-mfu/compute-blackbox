@@ -58,9 +58,11 @@ static void test_stomps(void)
     preset_change=PRESET_AUTO_DISCARD;
     live_mode=0; panel_home(); page=SETTINGS_HUB; rest();
     preset=llp_active;
-    press(FOOT_UP,100); assert(page==SETTINGS_HUB && llp_active!=(int)preset);
-    rest(); press(FOOT_DOWN,100); assert(llp_active==(int)preset);
-    rest(); press(FOOT_DOWN,350); assert(tap_mode);
+    press(FOOT_UP,100); assert(working_screen() && llp_active!=(int)preset);
+    page=SETTINGS_HUB; rest();
+    press(FOOT_DOWN,100); assert(working_screen() && llp_active==(int)preset);
+    page=SETTINGS_HUB; rest();
+    press(FOOT_DOWN,350); assert(tap_mode);
     rest(); press(FOOT_DOWN,100); assert(!tap_mode);
     // A press interrupted by leaving the screen does not fire later.
     live_mode=0; panel_home(); rest();
