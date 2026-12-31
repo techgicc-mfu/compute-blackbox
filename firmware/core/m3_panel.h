@@ -988,7 +988,7 @@ static __attribute__((noinline,minsize)) int panel_buttons(unsigned keys, uint32
         }
     }
     // Any page change or other button ends a stomp gesture.
-    unsigned performing=page==PLAY || page==LIVE_BANK;
+    unsigned performing=working_screen() || page==LIVE_BANK;
     if (!performing || (down & ~(unsigned)FEET)) stomp.foot=stomp.last=0;
     // An overlay can swallow the release. Never leave a gesture pending.
     if (!((keys|released) & stomp.foot)) stomp.foot=0;
